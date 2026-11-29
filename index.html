@@ -1672,7 +1672,7 @@ $("loginBtn").onclick=async()=>{const email=$("adminEmail").value.trim(),passwor
 $("accountBtn").onclick=()=>showPage("loginPage");
 // Auth state
 onAuthStateChanged(auth,user=>{currentUser=user;isAdmin=!!(user&&isAdminUid(user.uid));if(!hasFullAccount()){profileReady=false;userProfile=null;}authStateReady=true;updateAccountButton();startAdminNoticeCounters();if(!firebaseListenersStarted){firebaseListenersStarted=true;startListeners();}else{postExtrasCache.clear();ownerProfileCache.clear();refreshPostExtras().catch(e=>console.warn(e));}if(user&&hasFullAccount())loadMyProfile().catch(e=>console.warn("تحميل الملف الشخصي:",e));if(user&&!isAdminUid(user.uid)){watchDeveloperChatSettings();watchUserChatUnread();}refreshPushNotificationUI().catch(e=>console.warn("حالة الإشعارات:",e));if(isAdmin){migrateLocalDataOnce().catch(e=>console.error("تعذر نقل البيانات القديمة",e));if($("admin").classList.contains("active"))showAdminTools();}else if($("admin").classList.contains("active"))showAdminTools();});
-$("year").textContent=new Date().getFullYear();setTheme(theme);renderText();renderGames();renderFeed();
+$("year").textContent=new Date().getFullYear();setTheme(theme);renderText();renderGames();renderFeed();if(!firebaseListenersStarted){firebaseListenersStarted=true;startListeners();}
 </script>
 
 <script>
