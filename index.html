@@ -183,6 +183,9 @@ body:has(#chatPage.chat-screen.active){overflow:hidden}
 .charge-admin-thumb{width:64px;height:64px}
 .charge-offer-card h3{font-weight:900!important;font-size:1.12rem!important}
 
+/* Fast feed rendering: defer off-screen card layout/paint without changing data or Firebase behavior. */
+.og-social-post{content-visibility:auto;contain-intrinsic-size:auto 560px}
+.og-social-gallery img.post-image{display:block;max-width:100%;height:auto;content-visibility:auto}
 </style></head>
 <body>
 <button class="btn" id="installAppBtn" type="button" hidden>📲 تحميل التطبيق</button>
@@ -474,7 +477,7 @@ onclick="document.querySelectorAll('.page').forEach(function(x){x.classList.remo
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
 import { getAuth, GoogleAuthProvider, FacebookAuthProvider, signInWithPopup, signInAnonymously, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
-import { getFirestore, collection, doc, getDocs, getDoc, getCountFromServer, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp, query, orderBy, runTransaction, where, limit, increment, deleteField } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
+import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, getDocs, getDoc, getCountFromServer, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp, query, orderBy, runTransaction, where, limit, increment, deleteField } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 import { getMessaging, getToken, deleteToken, onMessage, isSupported } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-messaging.js";
 const VAPID_KEY = "BLjfM7ExBt2SDd1244uj9uEYArzYSDGC5zQ-1Y_PlCozUEUhOrRaDoHL_S1xXrgIwnHlffLXPF8AVunQpIOFIBw";
 const firebaseConfig = {
@@ -487,7 +490,17 @@ const firebaseConfig = {
 };
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
-const db = getFirestore(app);
+// Enable Firestore's persistent IndexedDB cache so the last downloaded data
+// can be rendered immediately on repeat visits, then synchronized online.
+let db;
+try {
+  db = initializeFirestore(app, {
+    localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+  });
+} catch (cacheInitError) {
+  console.warn("Firestore offline cache unavailable; using standard connection", cacheInitError);
+  db = getFirestore(app);
+}
 let messaging = null;
 let notificationToken = null;
 let foregroundMessageUnsub = null;
@@ -598,6 +611,23 @@ function isGuestUser(){return !!(currentUser&&currentUser.isAnonymous);}
 function requireFullAccount(message="سجّل الدخول باستخدام Google أو Facebook لاستخدام هذه الميزة."){if(hasFullAccount())return true;const box=$("authMessage");if(box)box.textContent=message;showPage("loginPage");return false;}
 let categories = ["الكل"], categoryDocs = [];
 let posts = [], category = "الكل", lang = localStorage.getItem("og-lang") || "ar";
+// Fast startup cache: show the last successful feed immediately, then refresh from Firebase.
+const OG_CACHE_DB="online-games-fast-cache-v1";
+let ogCacheDbPromise=null,livePostsReceived=false,liveCategoriesReceived=false;
+function openOgCache(){
+ if(!window.indexedDB)return Promise.resolve(null);
+ if(!ogCacheDbPromise)ogCacheDbPromise=new Promise(resolve=>{try{const req=indexedDB.open(OG_CACHE_DB,1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains("app"))req.result.createObjectStore("app");};req.onsuccess=()=>resolve(req.result);req.onerror=()=>resolve(null);}catch(_){resolve(null);}});
+ return ogCacheDbPromise;
+}
+async function readOgCache(key){const dbx=await openOgCache();if(!dbx)return null;return new Promise(resolve=>{try{const tx=dbx.transaction("app","readonly"),req=tx.objectStore("app").get(key);req.onsuccess=()=>resolve(req.result??null);req.onerror=()=>resolve(null);}catch(_){resolve(null);}});}
+async function writeOgCache(key,value){const dbx=await openOgCache();if(!dbx)return;try{const tx=dbx.transaction("app","readwrite");tx.objectStore("app").put(value,key);}catch(e){console.warn("تعذر حفظ ذاكرة التشغيل السريع",e);}}
+function cachePostData(p){const created=p.createdAt?.toMillis?.()??(p.createdAt?.toDate?.()?.getTime?.()||0);const copy=(v)=>{if(v&&typeof v.toMillis==="function")return v.toMillis();if(v&&typeof v.toDate==="function")return v.toDate().getTime();if(Array.isArray(v))return v.map(copy);if(v&&typeof v==="object"){const o={};for(const [k,val] of Object.entries(v))o[k]=copy(val);return o;}return v;};const x=copy(p);if(created)x.date=new Date(created).toISOString();return x;}
+function hydrateCachedApp(){
+ Promise.all([readOgCache("posts"),readOgCache("categories")]).then(([cachedPosts,cachedCats])=>{
+  if(!livePostsReceived&&Array.isArray(cachedPosts)&&cachedPosts.length){posts=cachedPosts.map(x=>({...x}));renderFeed();if($("categoryPage").classList.contains("active"))renderCategoryPage();}
+  if(!liveCategoriesReceived&&Array.isArray(cachedCats)&&cachedCats.length){categoryDocs=cachedCats;categories=["الكل",...categoryDocs.map(x=>x.name).filter(Boolean)];renderGames();}
+ }).catch(e=>console.warn("تعذر استعادة بيانات العرض المحفوظة",e));
+}
 const requestPublishImages = Object.create(null);
 let chatMediaRecorder = null, chatAudioChunks = [], chatPendingAudio = "", chatRecordingStream = null, chatRecordingTimer = null, chatRecordingTicker = null, chatRecordingStartedAt = 0, chatDiscardRecording = false;
 let chatVoiceHoldActive=false,chatVoiceReleasePending=false,chatVoiceAutoSend=false,chatVoiceStarting=false,chatVoiceCancelGesture=false,chatVoiceStartY=0,chatVoiceDiscardPending=false,chatPendingStickerImage="";
@@ -741,7 +771,7 @@ const LEVEL_ICON_IMAGES=[
 ];
 function levelStar(level,large=false){const n=Math.max(1,Number(level)||1);const tier=n>=81?"💎":n>=51?"🏆":n>=21?"🌟":n>=11?"⭐":"✨";return `<span class="level-symbol${large?" level-symbol-large":""}" role="img" aria-label="رمز المستوى">${tier}</span>`;}
 function normalizeVideoUrl(value){const raw=String(value||"").trim();if(!raw)return "";try{const u=new URL(raw);return ["http:","https:"].includes(u.protocol)?u.href:"";}catch(_){return "";}}
-function postIsPinned(p){if(p.pinnedPermanent===true)return true;const ms=p.pinnedUntil?.toMillis?.()??(p.pinnedUntil?.toDate?.()?.getTime?.()||0);return ms>Date.now();}
+function postIsPinned(p){if(p.pinnedPermanent===true)return true;const ms=typeof p.pinnedUntil==="number"?p.pinnedUntil:(p.pinnedUntil?.toMillis?.()??(p.pinnedUntil?.toDate?.()?.getTime?.()||0));return ms>Date.now();}
 function sortPostsPinnedFirst(a,b){const ap=postIsPinned(a),bp=postIsPinned(b);if(ap!==bp)return ap?-1:1;return postDate(b)-postDate(a);}
 function getPostDisplayPrice(p){
  const stored=Number(p?.price);
@@ -855,7 +885,7 @@ async function refreshPostExtras(){
  for(const key of ownerProfileCache.keys())if(!posts.some(p=>p.ownerId===key))ownerProfileCache.delete(key);
  observeVisiblePostExtras($("feed"));observeVisiblePostExtras($("categoryFeed"));
 }
-function startListeners(){if(postsUnsub)postsUnsub();if(catsUnsub)catsUnsub();catsUnsub=onSnapshot(collection(db,"categories"),snap=>{categoryDocs=snap.docs.map(d=>({id:d.id,...d.data()})).filter(d=>d.name);categories=["الكل",...categoryDocs.map(d=>d.name)];renderGames();if(isAdmin&&$("adminWorkspace")&&!$("adminWorkspace").hidden)renderAdminTools();},err=>console.error(err));postsUnsub=onSnapshot(collection(db,"posts"),snap=>{const previous=new Map(posts.map(p=>[p.id,p]));posts=snap.docs.map(d=>{const fresh={id:d.id,...d.data()},old=previous.get(d.id);if(old){for(const k of ["likes","likedByMe","likeProfiles","comments"])if(old[k]!==undefined)fresh[k]=old[k];}return fresh;}).filter(p=>p.title&&(p.body||p.sold));renderFeed();if($("categoryPage").classList.contains("active"))renderCategoryPage();if(isAdmin&&$("adminWorkspace")&&!$("adminWorkspace").hidden)renderAdminTools();refreshPostExtras().catch(e=>console.warn("تحديث بيانات المنشورات الإضافية:",e));},err=>{console.error(err);$("feed").innerHTML='<div class="notice">تعذر تحميل المنشورات. راجع اتصال Firebase وقواعد الأمان.</div>';});}
+function startListeners(){if(postsUnsub)postsUnsub();if(catsUnsub)catsUnsub();catsUnsub=onSnapshot(collection(db,"categories"),snap=>{liveCategoriesReceived=true;categoryDocs=snap.docs.map(d=>({id:d.id,...d.data()})).filter(d=>d.name);categories=["الكل",...categoryDocs.map(d=>d.name)];writeOgCache("categories",categoryDocs);renderGames();if(isAdmin&&$("adminWorkspace")&&!$("adminWorkspace").hidden)renderAdminTools();},err=>console.error(err));postsUnsub=onSnapshot(collection(db,"posts"),snap=>{livePostsReceived=true;const previous=new Map(posts.map(p=>[p.id,p]));posts=snap.docs.map(d=>{const fresh={id:d.id,...d.data()},old=previous.get(d.id);if(old){for(const k of ["likes","likedByMe","likeProfiles","comments"])if(old[k]!==undefined)fresh[k]=old[k];}return fresh;}).filter(p=>p.title&&(p.body||p.sold));writeOgCache("posts",posts.map(cachePostData));renderFeed();if($("categoryPage").classList.contains("active"))renderCategoryPage();if(isAdmin&&$("adminWorkspace")&&!$("adminWorkspace").hidden)renderAdminTools();refreshPostExtras().catch(e=>console.warn("تحديث بيانات المنشورات الإضافية:",e));},err=>{console.error(err);if(!posts.length)$("feed").innerHTML='<div class="notice">تعذر تحميل المنشورات. راجع اتصال Firebase وقواعد الأمان.</div>';});}
 async function migrateLocalDataOnce(){
  const flag="og-firebase-migrated-v1";if(localStorage.getItem(flag)==="yes")return;
  try{
@@ -1672,7 +1702,7 @@ $("loginBtn").onclick=async()=>{const email=$("adminEmail").value.trim(),passwor
 $("accountBtn").onclick=()=>showPage("loginPage");
 // Auth state
 onAuthStateChanged(auth,user=>{currentUser=user;isAdmin=!!(user&&isAdminUid(user.uid));if(!hasFullAccount()){profileReady=false;userProfile=null;}authStateReady=true;updateAccountButton();startAdminNoticeCounters();if(!firebaseListenersStarted){firebaseListenersStarted=true;startListeners();}else{postExtrasCache.clear();ownerProfileCache.clear();refreshPostExtras().catch(e=>console.warn(e));}if(user&&hasFullAccount())loadMyProfile().catch(e=>console.warn("تحميل الملف الشخصي:",e));if(user&&!isAdminUid(user.uid)){watchDeveloperChatSettings();watchUserChatUnread();}refreshPushNotificationUI().catch(e=>console.warn("حالة الإشعارات:",e));if(isAdmin){migrateLocalDataOnce().catch(e=>console.error("تعذر نقل البيانات القديمة",e));if($("admin").classList.contains("active"))showAdminTools();}else if($("admin").classList.contains("active"))showAdminTools();});
-$("year").textContent=new Date().getFullYear();setTheme(theme);renderText();renderGames();renderFeed();if(!firebaseListenersStarted){firebaseListenersStarted=true;startListeners();}
+$("year").textContent=new Date().getFullYear();setTheme(theme);renderText();renderGames();renderFeed();hydrateCachedApp();if(!firebaseListenersStarted){firebaseListenersStarted=true;startListeners();}
 </script>
 
 <script>
