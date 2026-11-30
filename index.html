@@ -712,7 +712,7 @@ async function refreshPushNotificationUI() {
   }
 }
 
-function showPage(id){const page=$(id);if(!page)return;document.querySelectorAll(".page").forEach(p=>p.classList.remove("active"));page.classList.add("active");window.scrollTo({top:0,behavior:"smooth"});if(id==="settings")refreshPushNotificationUI();}
+function showPage(id){const page=$(id);if(!page)return;document.querySelectorAll(".page").forEach(p=>{p.classList.remove("active");if(p.id==="loginPage")p.classList.remove("auth-gate");});page.classList.add("active");if(id==="loginPage")page.classList.add("auth-gate");window.scrollTo({top:0,behavior:"smooth"});if(id==="settings")refreshPushNotificationUI();}
 
 // Turn each admin accordion into a dedicated full-screen management page.
 (function setupAdminFullScreenSections(){
@@ -1659,7 +1659,20 @@ document.addEventListener("pointerup",releaseVoiceHold);document.addEventListene
 const quickPlusButton=$("chatQuickRepliesBtn"),composer=$("chatComposer"),inputShell=$("chatComposer").querySelector(".chat-input-shell");
 if(quickPlusButton&&inputShell)composer.insertBefore(quickPlusButton,inputShell);
 $("chatCameraBtn").onclick=()=>$("chatImageInput").click();
-$("chatImageInput").addEventListener("change",()=>{const f=$("chatImageInput").files?.[0];if(f){$("chatError").textContent=f.type.startsWith("image/")?"تم اختيار الصورة. اضغط إرسال لإرسالها.":"اختر ملف صورة صالحًا.";}});
+let chatImageAutoSending=false;
+$("chatImageInput").addEventListener("change",async()=>{
+  const input=$("chatImageInput"),file=input.files?.[0];
+  if(!file)return;
+  if(!file.type.startsWith("image/")){ $("chatError").textContent="اختر ملف صورة صالحًا.";input.value="";return; }
+  if(chatImageAutoSending)return;
+  chatImageAutoSending=true;
+  $("chatError").textContent="جارٍ ضغط الصورة وإرسالها...";
+  try{
+    const sent=await sendChatMessage();
+    if(sent){$("chatError").textContent="تم إرسال الصورة.";}
+  }catch(error){$("chatError").textContent="تعذر إرسال الصورة: "+(error?.message||"حاول مرة أخرى");}
+  finally{input.value="";chatImageAutoSending=false;}
+});
 const STICKER_DB_NAME="og-chat-stickers-v1";
 function openStickerDB(){return new Promise((resolve,reject)=>{const req=indexedDB.open(STICKER_DB_NAME,1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains("stickers"))req.result.createObjectStore("stickers",{keyPath:"id"});};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
 async function getSavedStickers(){const dbx=await openStickerDB();return new Promise((resolve,reject)=>{const tx=dbx.transaction("stickers","readonly"),r=tx.objectStore("stickers").getAll();r.onsuccess=()=>resolve((r.result||[]).sort((a,b)=>b.savedAt-a.savedAt));r.onerror=()=>reject(r.error);});}
@@ -1730,7 +1743,7 @@ $("guestLogin").onclick=async()=>{const msg=$("authMessage");msg.textContent="ج
 $("loginBtn").onclick=async()=>{const email=$("adminEmail").value.trim(),password=$("adminPassword").value;if(!email||!password){alert("اكتب البريد الإلكتروني وكلمة المرور");return;}try{const result=await signInWithEmailAndPassword(auth,email,password);if(!isAdminUid(result.user.uid)){await signOut(auth);alert("هذا الحساب ليس حساب المدير.");return;}showPage("admin");showAdminTools();}catch(e){alert("تعذر دخول المدير: "+e.message);}};
 $("accountBtn").onclick=()=>showPage("loginPage");
 // Auth state
-onAuthStateChanged(auth,user=>{currentUser=user;isAdmin=!!(user&&isAdminUid(user.uid));if(user){$("loginPage").classList.remove("auth-gate");if($("loginPage").classList.contains("active"))showPage("home");}else{$("loginPage").classList.add("auth-gate");showPage("loginPage");}if(!hasFullAccount()){profileReady=false;userProfile=null;}authStateReady=true;updateAccountButton();startAdminNoticeCounters();if(!firebaseListenersStarted){firebaseListenersStarted=true;startListeners();}else{postExtrasCache.clear();ownerProfileCache.clear();refreshPostExtras().catch(e=>console.warn(e));}if(user&&hasFullAccount())loadMyProfile().catch(e=>console.warn("تحميل الملف الشخصي:",e));if(user&&!isAdminUid(user.uid)){watchDeveloperChatSettings();watchUserChatUnread();}refreshPushNotificationUI().catch(e=>console.warn("حالة الإشعارات:",e));if(isAdmin){migrateLocalDataOnce().catch(e=>console.error("تعذر نقل البيانات القديمة",e));if($("admin").classList.contains("active"))showAdminTools();}else if($("admin").classList.contains("active"))showAdminTools();});
+onAuthStateChanged(auth,user=>{currentUser=user;isAdmin=!!(user&&isAdminUid(user.uid));$("loginPage").classList.remove("auth-gate");if($("loginPage").classList.contains("active"))showPage("home");if(!hasFullAccount()){profileReady=false;userProfile=null;}authStateReady=true;updateAccountButton();startAdminNoticeCounters();if(!firebaseListenersStarted){firebaseListenersStarted=true;startListeners();}else{postExtrasCache.clear();ownerProfileCache.clear();refreshPostExtras().catch(e=>console.warn(e));}if(user&&hasFullAccount())loadMyProfile().catch(e=>console.warn("تحميل الملف الشخصي:",e));if(user&&!isAdminUid(user.uid)){watchDeveloperChatSettings();watchUserChatUnread();}refreshPushNotificationUI().catch(e=>console.warn("حالة الإشعارات:",e));if(isAdmin){migrateLocalDataOnce().catch(e=>console.error("تعذر نقل البيانات القديمة",e));if($("admin").classList.contains("active"))showAdminTools();}else if($("admin").classList.contains("active"))showAdminTools();});
 $("year").textContent=new Date().getFullYear();setTheme(theme);renderText();renderGames();renderFeed();hydrateCachedApp();if(!firebaseListenersStarted){firebaseListenersStarted=true;startListeners();}
 </script>
 
