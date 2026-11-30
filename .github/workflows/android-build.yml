@@ -51,33 +51,33 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Find and extract the actual Android project ZIP
+      - name: Extract the explicitly selected Android project ZIP
         shell: bash
         run: |
           set -euo pipefail
+          ARCHIVE="OnlineGames-Android-TWA-project-v13-TWA-asset-statement-fix-versionCode-9.zip"
+          if [ ! -f "$ARCHIVE" ]; then
+            echo "::error::Required project archive not found: $ARCHIVE"
+            ls -la *.zip || true
+            exit 1
+          fi
           mkdir -p android-src
-          mapfile -t ZIP_FILES < <(find . -maxdepth 1 -type f -iname '*.zip' -printf '%T@ %p\n' | sort -rn | cut -d' ' -f2-)
-          if [ "${#ZIP_FILES[@]}" -eq 0 ]; then
-            echo "::error::No project ZIP found in repository root."
+          unzip -q "$ARCHIVE" -d android-src
+          SETTINGS_FILE="$(find android-src -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "::error::The selected ZIP does not contain settings.gradle."
             exit 1
           fi
-          PROJECT_DIR=""
-          for ARCHIVE in "${ZIP_FILES[@]}"; do
-            rm -rf android-src/*
-            unzip -q "$ARCHIVE" -d android-src || continue
-            SETTINGS_FILE="$(find android-src -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
-            [ -n "$SETTINGS_FILE" ] || continue
-            CANDIDATE_DIR="$(dirname "$SETTINGS_FILE")"
-            if [ -f "$CANDIDATE_DIR/app/build.gradle" ] || [ -f "$CANDIDATE_DIR/app/build.gradle.kts" ]; then
-              PROJECT_DIR="$CANDIDATE_DIR"
-              break
-            fi
-          done
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "::error::No valid Android Gradle project found in ZIP files."
-            find android-src -maxdepth 5 -type f | head -100
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+          APP_GRADLE="$PROJECT_DIR/app/build.gradle"
+          [ -f "$APP_GRADLE" ] || APP_GRADLE="$PROJECT_DIR/app/build.gradle.kts"
+          if ! grep -Eq 'versionCode[[:space:]]+9([[:space:]]|$)' "$APP_GRADLE"; then
+            echo "::error::Selected project does not declare versionCode 9."
+            grep -n 'versionCode' "$APP_GRADLE" || true
             exit 1
           fi
+          echo "Selected archive: $ARCHIVE"
+          echo "Selected project: $PROJECT_DIR"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Verify Android app identity and theme
@@ -107,6 +107,12 @@ jobs:
           java -jar "$RUNNER_TEMP/bundletool.jar" validate --bundle="$AAB"
           java -jar "$RUNNER_TEMP/bundletool.jar" dump manifest --bundle="$AAB" --module=base > "$RUNNER_TEMP/manifest.xml"
           grep -q 'package="com.onlinegames.official"' "$RUNNER_TEMP/manifest.xml"
+          if ! grep -Eq 'versionCode="9"|android:versionCode="9"' "$RUNNER_TEMP/manifest.xml"; then
+            echo "::error::Built AAB does not contain versionCode 9."
+            grep -n 'versionCode' "$RUNNER_TEMP/manifest.xml" || true
+            exit 1
+          fi
+          echo "Verified AAB versionCode: 9"
 
       - name: Sign AAB with the existing Play upload key
         shell: bash
