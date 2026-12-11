@@ -1028,6 +1028,11 @@ function watchUserNotifications(){
     notificationsCache=snap.docs.map(d=>({id:d.id,...d.data()}));
     const unread=notificationsCache.filter(x=>!x.read).length;
     count.textContent=unread>99?"99+":String(unread);count.hidden=unread===0;
+    // Keep the Home Screen app icon badge in sync while the app is open.
+    if ("setAppBadge" in navigator) {
+      (unread > 0 ? navigator.setAppBadge(unread) : navigator.clearAppBadge?.())
+        .catch(error => console.warn("تعذر تحديث عداد أيقونة التطبيق:", error));
+    }
     renderNotifications();
   },error=>{
     console.error("تعذر تحميل إشعارات الحساب من Firestore:",error);
@@ -1046,6 +1051,7 @@ $("notificationBell").addEventListener("click",async e=>{
   if(!panel.hidden&&currentUser){
     const unread=notificationsCache.filter(n=>!n.read);
     notificationsCache=notificationsCache.map(n=>({...n,read:true}));renderNotifications();$("notificationCount").hidden=true;
+    if ("clearAppBadge" in navigator) navigator.clearAppBadge().catch(error => console.warn("تعذر مسح عداد أيقونة التطبيق:", error));
     const results=await Promise.allSettled(unread.map(n=>updateDoc(doc(db,"profiles",currentUser.uid,"notifications",n.id),{read:true})));
     const failed=results.filter(x=>x.status==="rejected");
     if(failed.length){console.warn("تعذر تعليم بعض الإشعارات كمقروءة:",failed);}
