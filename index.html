@@ -563,7 +563,7 @@ async function enablePushNotifications(permissionPromise = null) {
     }
     if (!currentUser) throw new Error("سجّل الدخول أولاً.");
 
-    // Permission is requested by the click handler before any network await (required by iOS).
+    // On iOS, request permission directly from the user's tap, before any Firestore/network work.
     const permission = Notification.permission === "granted"
       ? "granted"
       : await (permissionPromise || Notification.requestPermission());
@@ -576,27 +576,34 @@ async function enablePushNotifications(permissionPromise = null) {
     const registration = await navigator.serviceWorker.register("./sw.js", {
       scope: "./", updateViaCache: "none"
     });
-    const readyRegistration = await navigator.serviceWorker.ready;
-    const activeRegistration = readyRegistration || registration;
+    await navigator.serviceWorker.ready;
+    const activeRegistration = await navigator.serviceWorker.getRegistration("./") || registration;
     if (!activeRegistration?.active || typeof activeRegistration.showNotification !== "function") {
       throw new Error("تم السماح بالإشعارات لكن خدمة الإشعارات لم تبدأ. أغلق التطبيق وافتحه ثم أعد المحاولة.");
     }
 
-    // Foreground alerts are delivered directly by the active service worker.
-    // FCM token registration is not required for this open-app-only mode.
-    await setDoc(doc(db, "profiles", currentUser.uid), {
+    // Show the OS notification first. Firestore is only a preference/status sync;
+    // a CORS/offline/rules error must never block the device notification.
+    const testShown = await activeRegistration.showNotification(
+      "تم تفعيل إشعارات الجهاز",
+      {
+        body: "ستظهر هنا الرسائل وطلبات التقديم وطلبات الشراء أثناء فتح التطبيق.",
+        icon: new URL("./icon.svg", location.href).href,
+        badge: new URL("./icon.svg", location.href).href,
+        tag: "og-notification-setup-test",
+        renotify: true,
+        data: { type: "setup-test" }
+      }
+    );
+
+    setDoc(doc(db, "profiles", currentUser.uid), {
       notificationsEnabled: true,
       notificationMode: "foreground-device"
-    }, { merge: true });
+    }, { merge: true }).catch(error => {
+      console.warn("تعذر مزامنة حالة الإشعارات مع Firebase؛ سيظل إذن الجهاز فعالًا:", error);
+    });
 
-    const testShown = await showSystemNotification(
-      "تم تفعيل إشعارات الجهاز",
-      "ستظهر هنا الرسائل وطلبات التقديم وطلبات الشراء أثناء فتح التطبيق.",
-      "og-notification-setup-test-" + Date.now(),
-      { type: "setup-test" }
-    );
-    if (!testShown) throw new Error("تم حفظ السماح، لكن الجهاز لم يعرض إشعار الاختبار. راجع إعدادات إشعارات التطبيق المثبت.");
-    alert("تم تفعيل إشعارات الجهاز. ستصلك الرسائل والطلبات في شريط الإشعارات أثناء فتح التطبيق.");
+    alert("تم طلب إشعار اختبار من الجهاز. إذا لم يظهر في شريط الإشعارات، راجع إعدادات إشعارات التطبيق المثبت.");
     return true;
   } catch (error) {
     console.error("Foreground system notification setup error:", error);
@@ -796,14 +803,29 @@ $("pushNotificationsBtn")?.addEventListener("click", async () => {
   const button = $("pushNotificationsBtn");
   button.disabled = true;
   try {
-    // Invoke the permission prompt synchronously from the tap, before Firestore calls.
-    const permissionPromise = ("Notification" in window && Notification.permission !== "granted")
-      ? Notification.requestPermission()
-      : Promise.resolve(("Notification" in window) ? Notification.permission : "unsupported");
-    const snap = await getDoc(doc(db, "profiles", currentUser.uid));
-    const enabled = snap.exists() && snap.data().notificationsEnabled === true;
-    if (enabled) await disablePushNotifications();
-    else await enablePushNotifications(permissionPromise);
+    // First-time activation: call Notification.requestPermission() immediately
+    // from this click. Do not wait for Firestore/CORS/network first.
+    if (!("Notification" in window)) throw new Error("إشعارات الجهاز غير مدعومة في هذا المتصفح.");
+    if (Notification.permission !== "granted") {
+      const permissionPromise = Notification.requestPermission();
+      await enablePushNotifications(permissionPromise);
+      return;
+    }
+
+    // Permission already granted: try reading the saved toggle state.
+    // If Firestore is temporarily unavailable, retry activation locally instead
+    // of showing a false 'notifications stopped' status.
+    try {
+      const snap = await getDoc(doc(db, "profiles", currentUser.uid));
+      const enabled = snap.exists() && snap.data().notificationsEnabled === true;
+      if (enabled) await disablePushNotifications();
+      else await enablePushNotifications(Promise.resolve("granted"));
+    } catch (readError) {
+      console.warn("تعذر قراءة حالة الإشعارات من Firebase؛ إعادة تفعيل الجهاز محليًا:", readError);
+      await enablePushNotifications(Promise.resolve("granted"));
+    }
+  } catch (error) {
+    alert("تعذر تفعيل إشعارات شريط الجهاز: " + (error?.message || "خطأ غير معروف"));
   } finally {
     button.disabled = false;
     await refreshPushNotificationUI();
