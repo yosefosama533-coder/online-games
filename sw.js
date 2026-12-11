@@ -12,28 +12,29 @@ firebase.initializeApp({
 
 const messaging = firebase.messaging();
 
-// Activate the newest worker promptly when a new version is deployed.
-self.addEventListener("install", event => {
-  event.waitUntil(self.skipWaiting());
-});
+self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
+self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 
-self.addEventListener("activate", event => {
-  event.waitUntil((async () => {
-    await self.clients.claim();
-  })());
-});
-
-// Deliberately do not cache HTML, JavaScript, Firebase data, or images here.
-// This worker handles push notifications only; avoiding a custom cache prevents
-// stale app screens and stale profile photos from being served by this worker.
-messaging.onBackgroundMessage((payload) => {
-  const title = payload.notification?.title || "Online Games";
+messaging.onBackgroundMessage(async payload => {
+  const data = payload.data || {};
+  const title = payload.notification?.title || data.title || "Online Games";
   const options = {
-    body: payload.notification?.body || "لديك رسالة جديدة",
+    body: payload.notification?.body || data.body || "لديك إشعار جديد",
     icon: "./icon.svg",
-    data: payload.data || {}
+    badge: "./icon.svg",
+    data,
+    tag: data.messageId || data.tag || undefined,
+    renotify: false
   };
-  return self.registration.showNotification(title, options);
+
+  // The server may include the current unread total in data.badgeCount.
+  // Badge APIs are supported only by some installed web-app environments.
+  const badgeCount = Number(data.badgeCount);
+  if (Number.isFinite(badgeCount) && badgeCount > 0 && "setAppBadge" in self) {
+    try { await self.setAppBadge(badgeCount); } catch (error) { console.warn("App badge update failed", error); }
+  }
+
+  await self.registration.showNotification(title, options);
 });
 
 self.addEventListener("notificationclick", event => {
