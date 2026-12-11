@@ -881,7 +881,8 @@ function postCard(p, categoryMode=false){
  const images=Array.isArray(p.images)?p.images.filter(Boolean):(p.image?[p.image]:[]);
  const ownerId=p.ownerId||p.createdBy||"";
  const ownerName=p.ownerName||(ownerId?"صاحب المنشور":"إدارة الموقع");
- const ownerPhoto=p.ownerPhoto||defaultAvatar;
+ // Never flash an outdated photo copied into the post document; owner profile is fetched separately.
+ const ownerPhoto=ownerId?defaultAvatar:(p.ownerPhoto||defaultAvatar);
  const badge=verifiedBadge(ownerId,{vipActive:p.ownerVipActive,vipPackage:p.ownerVipPackage,vipVerified:p.ownerVipActive});
  const gallery=images.length?`<div class="gallery og-social-gallery" data-gallery="${escapeHtml(p.id)}"><img loading="lazy" decoding="async" class="post-image" data-gallery-open="${escapeHtml(p.id)}" data-gallery-index="0" src="${escapeHtml(images[0])}" alt="${escapeHtml(p.title)}">${images.length>1?`<div class="gallery-controls"><button data-gallery-prev="${escapeHtml(p.id)}">❮</button><span id="gallery-count-${escapeHtml(p.id)}">1 / ${images.length}</span><button data-gallery-next="${escapeHtml(p.id)}">❯</button></div>`:""}</div>`:"";
  const toggleAttr=categoryMode?"data-catcomments":"data-comments";
