@@ -549,20 +549,10 @@ let foregroundMessageUnsub = null;
 function startForegroundNotifications() {
   if (!messaging || foregroundMessageUnsub) return;
   foregroundMessageUnsub = onMessage(messaging, async payload => {
-    if (Notification.permission !== "granted") return;
-    const title = payload.notification?.title || "Online Games";
-    const options = {
-      body: payload.notification?.body || "لديك رسالة جديدة",
-      icon: "./icon.svg",
-      data: payload.data || {},
-      tag: payload.data?.messageId || undefined
-    };
-    try {
-      const registration = await navigator.serviceWorker.ready;
-      await registration.showNotification(title, options);
-    } catch (error) {
-      console.warn("تعذر عرض إشعار الرسالة:", error);
-    }
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    const title = payload.notification?.title || payload.data?.title || "Online Games";
+    const body = payload.notification?.body || payload.data?.body || "لديك رسالة جديدة";
+    await showSystemNotification(title, body, payload.data?.messageId || payload.data?.tag, payload.data || {});
   });
 }
 
@@ -711,6 +701,20 @@ let ogLiveNoticeTimer=null;
 function showInAppNotice(title,body){
  let box=$("ogLiveNotice");if(!box){box=document.createElement("div");box.id="ogLiveNotice";box.setAttribute("role","status");box.setAttribute("aria-live","polite");document.body.appendChild(box);}
  box.innerHTML=`<strong>${escapeHtml(title||"إشعار جديد")}</strong><span>${escapeHtml(body||"")}</span>`;box.style.display="block";clearTimeout(ogLiveNoticeTimer);ogLiveNoticeTimer=setTimeout(()=>{box.style.display="none";},6500);
+}
+async function showSystemNotification(title,body,tag,data={}){
+  try{
+    if(typeof Notification==="undefined"||Notification.permission!=="granted")return false;
+    if(!("serviceWorker" in navigator))return false;
+    const registration=await navigator.serviceWorker.ready;
+    if(!registration||!registration.showNotification)throw new Error("خدمة الإشعارات غير جاهزة");
+    await registration.showNotification(String(title||"Online Games"),{
+      body:String(body||"لديك إشعار جديد").slice(0,180),
+      icon:"./icon.svg",badge:"./icon.svg",tag:String(tag||("og-"+Date.now())),
+      data:data||{},renotify:true,requireInteraction:false
+    });
+    return true;
+  }catch(error){console.warn("تعذر عرض إشعار شريط الجهاز:",error);return false;}
 }
 const t = k => (translations[lang] && translations[lang][k]) || k;
 const translations = {
@@ -1594,29 +1598,21 @@ async function notifyAdminIncomingMessage(chatUid,chatData){
   const title=chatData.userName||chatData.name||"رسالة جديدة";
   const body=String(chatData.lastMessage||"لديك رسالة جديدة").slice(0,140);
   showInAppNotice("رسالة جديدة من "+title,body);
-  if(typeof Notification==="undefined"||Notification.permission!=="granted")return;
-  try{
-    const registration=await navigator.serviceWorker.ready;
-    await registration.showNotification("رسالة جديدة من "+title,{body,icon:"./icon.svg",badge:"./icon.svg",tag:"chat-message-"+chatUid,data:{type:"chat",chatUid},renotify:true});
-  }catch(error){console.warn("تعذر عرض إشعار الرسالة:",error);}
+  await showSystemNotification("رسالة جديدة من "+title,body,"chat-message-"+chatUid+"-"+(chatData.lastMessageAt?.toMillis?.()||Date.now()),{type:"chat",chatUid});
 }
 async function notifyAdminIncomingPurchase(chatUid,chatData){
  if(!isAdmin||!chatUid||!chatData)return;
  const title="طلب شراء جديد 📋";
  const body=(chatData.userName||"مستخدم")+" أرسل طلب شراء: "+String(chatData.lastMessage||"").replace(/^📋\s*طلب شراء:?\s*/,"");
  showInAppNotice(title,body);
- if(typeof Notification==="undefined"||Notification.permission!=="granted")return;
- try{
-  const registration=await navigator.serviceWorker.ready;
-  await registration.showNotification(title,{body,icon:"./icon.svg",badge:"./icon.svg",tag:"purchase-"+chatUid,data:{chatUid,type:"purchase"},renotify:true});
- }catch(e){console.warn("تعذر عرض إشعار طلب الشراء للأدمن:",e);}
+ await showSystemNotification(title,body,"purchase-"+chatUid+"-"+(chatData.lastMessageAt?.toMillis?.()||Date.now()),{chatUid,type:"purchase"});
 }
 let userChatNoticeUnsub=null;
 function startUserChatNotifications(){
   if(userChatNoticeUnsub){userChatNoticeUnsub();userChatNoticeUnsub=null;}
   if(!currentUser||isAdmin)return;
   let initial=true,lastAt=0,lastMessage="",lastSender="";
-  userChatNoticeUnsub=onSnapshot(doc(db,"chats",currentUser.uid),snap=>{
+  userChatNoticeUnsub=onSnapshot(doc(db,"chats",currentUser.uid),async snap=>{
     if(!snap.exists())return;
     const d=snap.data(),at=d.lastMessageAt?.toMillis?.()||0;
     if(initial){initial=false;lastAt=at;lastMessage=String(d.lastMessage||"");lastSender=String(d.lastSenderId||"");return;}
@@ -1625,15 +1621,12 @@ function startUserChatNotifications(){
     if(changed){
       const body=String(d.lastMessage||"لديك رسالة جديدة").slice(0,140);
       showInAppNotice("رد جديد على رسالتك",body);
-      const chatPage=$("chatPage"),chatIsOpen=!!chatPage?.classList.contains("active");
-      if(!chatIsOpen&&typeof Notification!=="undefined"&&Notification.permission==="granted"){
-        navigator.serviceWorker.ready.then(reg=>reg.showNotification("رد جديد على رسالتك",{body,icon:"./icon.svg",badge:"./icon.svg",tag:"user-chat-"+currentUser.uid,data:{type:"chat"},renotify:true})).catch(e=>console.warn("تعذر عرض إشعار الرسالة",e));
-      }
+      await showSystemNotification("رد جديد على رسالتك",body,"user-chat-"+currentUser.uid+"-"+(at||Date.now()),{type:"chat",chatUid:currentUser.uid});
     }
     lastAt=at;lastMessage=String(d.lastMessage||"");lastSender=String(d.lastSenderId||"");
   },e=>console.warn("user chat notification listener",e));
 }
-function startAdminNoticeCounters(){adminNoticeUnsubs.forEach(u=>u());adminNoticeUnsubs=[];adminChatUnreadSnapshot=null;if(!isAdmin){adminChatUnreadCount=0;adminPurchaseUnreadCount=0;adminSubmissionUnreadCount=0;adminOperationalUnreadCount=0;refreshCombinedNotificationBadges();$("adminChatCount").textContent="0";$("adminChatCount").hidden=true;$("adminPurchaseCount").textContent="0";const reportBadge=$("adminReportsCount");if(reportBadge){reportBadge.textContent="0";reportBadge.hidden=true;}const postBadge=$("adminPostApprovalCount");if(postBadge){postBadge.textContent="0";postBadge.hidden=true;}const postNavBadge=$("adminPostApprovalNavCount");if(postNavBadge){postNavBadge.textContent="0";postNavBadge.hidden=true;}return;}adminNoticeUnsubs.push(onSnapshot(collection(db,"chats"),snap=>{const previous=adminChatUnreadSnapshot;const unread=snap.docs.reduce((n,d)=>n+Number(d.data().unreadForAdmin||0),0);adminChatUnreadCount=unread;refreshAdminOperationalBadgeTotal();const badge=$("adminChatCount");badge.textContent=String(unread);badge.hidden=unread===0;if(previous){snap.docs.forEach(d=>{const data=d.data(),old=previous[d.id];const now=Number(data.unreadForAdmin||0),before=Number(old?.unreadForAdmin||0);if(old&&now>before){if(/طلب شراء/.test(String(data.lastMessage||""))){notifyAdminIncomingPurchase(d.id,data);}else{notifyAdminIncomingMessage(d.id,data);}}});}adminChatUnreadSnapshot=Object.fromEntries(snap.docs.map(d=>[d.id,{unreadForAdmin:Number(d.data().unreadForAdmin||0),lastMessage:d.data().lastMessage||""}]));},e=>console.warn(e)));let seenPurchaseRequestIds=null;adminNoticeUnsubs.push(onSnapshot(collection(db,"purchaseRequests"),snap=>{if(seenPurchaseRequestIds){snap.docChanges().filter(c=>c.type==="added").forEach(c=>{const x=c.doc.data();if((x.status||"قيد المراجعة")==="قيد المراجعة"){notifyAdminIncomingPurchase(c.doc.id,{userName:x.userName||"مستخدم",lastMessage:"طلب شراء: "+(x.postTitle||"طلب جديد")});}});}seenPurchaseRequestIds=new Set(snap.docs.map(d=>d.id));const n=snap.docs.filter(d=>(d.data().status||"قيد المراجعة")==="قيد المراجعة").length;const b=$("adminPurchaseCount");b.textContent=String(n);b.hidden=n===0;},e=>console.warn("purchase requests listener",e)));adminNoticeUnsubs.push(onSnapshot(collection(db,"reports"),snap=>{const n=snap.docs.filter(d=>(d.data().status||"pending")==="pending").length;const b=$("adminReportsCount");if(b){b.textContent=String(n);b.hidden=n===0;}},e=>console.warn("reports counter",e)));let seenMemberSubmissionIds=null;adminNoticeUnsubs.push(onSnapshot(collection(db,"memberPostSubmissions"),snap=>{if(seenMemberSubmissionIds){snap.docChanges().filter(c=>c.type==="added").forEach(c=>{const x=c.doc.data();if((x.status||"pending")==="pending"){const body=(x.ownerName||"عضو")+" أرسل طلب منشور للمراجعة";showInAppNotice("طلب تقديم جديد 📝",body);if(typeof Notification!=="undefined"&&Notification.permission==="granted")navigator.serviceWorker.ready.then(r=>r.showNotification("طلب تقديم جديد 📝",{body,icon:"./icon.svg",badge:"./icon.svg",tag:"member-post-"+c.doc.id,data:{type:"memberPost",id:c.doc.id}})).catch(e=>console.warn("تعذر عرض إشعار طلب المنشور",e));}});}seenMemberSubmissionIds=new Set(snap.docs.map(d=>d.id));const pending=snap.docs.filter(d=>(d.data().status||"pending")==="pending").sort((a,b)=>(b.data().createdAt?.toMillis?.()||0)-(a.data().createdAt?.toMillis?.()||0));adminSubmissionUnreadCount=pending.length;refreshAdminOperationalBadgeTotal();renderPendingMemberPostApprovalsFromDocs(pending);const badge=$("adminPostApprovalCount");if(badge){badge.textContent=String(pending.length);badge.hidden=pending.length===0;}const navBadge=$("adminPostApprovalNavCount");if(navBadge){navBadge.textContent=String(pending.length);navBadge.hidden=pending.length===0;}},e=>{console.error("تعذر قراءة طلبات المنشورات من Firestore:",e);const box=$("memberPostApprovals");if(box)box.innerHTML='<p class="muted">تعذر تحميل طلبات المنشورات: '+escapeHtml(e.message||"تحقق من صلاحيات قراءة memberPostSubmissions في قواعد Firestore")+'</p>';}));}
+function startAdminNoticeCounters(){adminNoticeUnsubs.forEach(u=>u());adminNoticeUnsubs=[];adminChatUnreadSnapshot=null;if(!isAdmin){adminChatUnreadCount=0;adminPurchaseUnreadCount=0;adminSubmissionUnreadCount=0;adminOperationalUnreadCount=0;refreshCombinedNotificationBadges();$("adminChatCount").textContent="0";$("adminChatCount").hidden=true;$("adminPurchaseCount").textContent="0";const reportBadge=$("adminReportsCount");if(reportBadge){reportBadge.textContent="0";reportBadge.hidden=true;}const postBadge=$("adminPostApprovalCount");if(postBadge){postBadge.textContent="0";postBadge.hidden=true;}const postNavBadge=$("adminPostApprovalNavCount");if(postNavBadge){postNavBadge.textContent="0";postNavBadge.hidden=true;}return;}adminNoticeUnsubs.push(onSnapshot(collection(db,"chats"),snap=>{const previous=adminChatUnreadSnapshot;const unread=snap.docs.reduce((n,d)=>n+Number(d.data().unreadForAdmin||0),0);adminChatUnreadCount=unread;refreshAdminOperationalBadgeTotal();const badge=$("adminChatCount");badge.textContent=String(unread);badge.hidden=unread===0;if(previous){snap.docs.forEach(d=>{const data=d.data(),old=previous[d.id];const now=Number(data.unreadForAdmin||0),before=Number(old?.unreadForAdmin||0);if(old&&now>before){if(/طلب شراء/.test(String(data.lastMessage||""))){notifyAdminIncomingPurchase(d.id,data);}else{notifyAdminIncomingMessage(d.id,data);}}});}adminChatUnreadSnapshot=Object.fromEntries(snap.docs.map(d=>[d.id,{unreadForAdmin:Number(d.data().unreadForAdmin||0),lastMessage:d.data().lastMessage||""}]));},e=>console.warn(e)));let seenPurchaseRequestIds=null;adminNoticeUnsubs.push(onSnapshot(collection(db,"purchaseRequests"),snap=>{if(seenPurchaseRequestIds){snap.docChanges().filter(c=>c.type==="added").forEach(c=>{const x=c.doc.data();if((x.status||"قيد المراجعة")==="قيد المراجعة"){notifyAdminIncomingPurchase(c.doc.id,{userName:x.userName||"مستخدم",lastMessage:"طلب شراء: "+(x.postTitle||"طلب جديد")});}});}seenPurchaseRequestIds=new Set(snap.docs.map(d=>d.id));const n=snap.docs.filter(d=>(d.data().status||"قيد المراجعة")==="قيد المراجعة").length;const b=$("adminPurchaseCount");b.textContent=String(n);b.hidden=n===0;},e=>console.warn("purchase requests listener",e)));adminNoticeUnsubs.push(onSnapshot(collection(db,"reports"),snap=>{const n=snap.docs.filter(d=>(d.data().status||"pending")==="pending").length;const b=$("adminReportsCount");if(b){b.textContent=String(n);b.hidden=n===0;}},e=>console.warn("reports counter",e)));let seenMemberSubmissionIds=null;adminNoticeUnsubs.push(onSnapshot(collection(db,"memberPostSubmissions"),snap=>{if(seenMemberSubmissionIds){snap.docChanges().filter(c=>c.type==="added").forEach(c=>{const x=c.doc.data();if((x.status||"pending")==="pending"){const body=(x.ownerName||"عضو")+" أرسل طلب منشور للمراجعة";showInAppNotice("طلب تقديم جديد 📝",body);showSystemNotification("طلب تقديم جديد 📝",body,"member-post-"+c.doc.id,{type:"memberPost",id:c.doc.id});}});}seenMemberSubmissionIds=new Set(snap.docs.map(d=>d.id));const pending=snap.docs.filter(d=>(d.data().status||"pending")==="pending").sort((a,b)=>(b.data().createdAt?.toMillis?.()||0)-(a.data().createdAt?.toMillis?.()||0));adminSubmissionUnreadCount=pending.length;refreshAdminOperationalBadgeTotal();renderPendingMemberPostApprovalsFromDocs(pending);const badge=$("adminPostApprovalCount");if(badge){badge.textContent=String(pending.length);badge.hidden=pending.length===0;}const navBadge=$("adminPostApprovalNavCount");if(navBadge){navBadge.textContent=String(pending.length);navBadge.hidden=pending.length===0;}},e=>{console.error("تعذر قراءة طلبات المنشورات من Firestore:",e);const box=$("memberPostApprovals");if(box)box.innerHTML='<p class="muted">تعذر تحميل طلبات المنشورات: '+escapeHtml(e.message||"تحقق من صلاحيات قراءة memberPostSubmissions في قواعد Firestore")+'</p>';}));}
 if($("openRequestMenuFromHub"))$("openRequestMenuFromHub").onclick=async()=>{if(!currentUser){showPage("loginPage");return;}showPage("requestMenuPage");await loadRequestCategories();};
 $("requestMenuBack").onclick=()=>showPage("chatPage");$("requestFormBack").onclick=()=>showPage("requestMenuPage");$("requestMenuList").addEventListener("click",e=>{const b=e.target.closest("[data-request-category]");if(b)openRequestForm(b.dataset.requestCategory);});
 $("requestImages").addEventListener("change",()=>{const files=Array.from($("requestImages").files||[]);if(files.length>4){alert("مسموح باختيار 4 صور فقط.");$("requestImages").value="";selectedRequestImages=[];$("requestImagePreviews").innerHTML="";return;}if(files.some(f=>!f.type.startsWith("image/"))){alert("اختر ملفات صور فقط.");$("requestImages").value="";return;}selectedRequestImages=files;$("requestImagePreviews").innerHTML="";files.forEach(f=>{const img=document.createElement("img");img.src=URL.createObjectURL(f);img.alt="معاينة الصورة";$("requestImagePreviews").appendChild(img);});});
