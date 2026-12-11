@@ -565,56 +565,63 @@ function startForegroundNotifications() {
 
 async function enablePushNotifications() {
   try {
-    if (!("Notification" in window) || !("serviceWorker" in navigator)) {
-      alert("جهازك أو المتصفح لا يدعم الإشعارات.");
-      return;
-    }
-
     if (!currentUser) {
       alert("سجّل الدخول أولاً.");
-      return;
+      return false;
+    }
+    if (!("Notification" in window) || !("serviceWorker" in navigator)) {
+      alert("الإشعارات غير مدعومة في طريقة فتح التطبيق الحالية. افتح Online Games من أيقونته على الشاشة الرئيسية.");
+      return false;
+    }
+
+    // On iOS, request permission immediately from the button gesture,
+    // before awaiting Firebase checks or Firestore reads.
+    let permission = Notification.permission;
+    if (permission !== "granted") {
+      permission = await Notification.requestPermission();
+    }
+    if (permission !== "granted") {
+      alert("لم يتم السماح بالإشعارات. راجع إعدادات الموقع من إعدادات iPhone.");
+      return false;
     }
 
     if (!(await isSupported())) {
-      alert("الإشعارات غير مدعومة على هذا الجهاز.");
-      return;
-    }
-
-    const permission = await Notification.requestPermission();
-
-    if (permission !== "granted") {
-      alert("لم يتم السماح بالإشعارات.");
-      return;
+      alert("خدمة Firebase للإشعارات غير مدعومة في إصدار iOS الحالي. حدّث iOS وافتح التطبيق من أيقونته على الشاشة الرئيسية.");
+      return false;
     }
 
     const registration = await navigator.serviceWorker.ready;
-    messaging = getMessaging(app);
+    if (!registration || !registration.active) {
+      alert("تعذر تشغيل خدمة الإشعارات. أغلق التطبيق وافتحه مرة أخرى.");
+      return false;
+    }
 
+    messaging = getMessaging(app);
     notificationToken = await getToken(messaging, {
       vapidKey: VAPID_KEY,
       serviceWorkerRegistration: registration
     });
 
     if (!notificationToken) {
-      alert("تعذر الحصول على رمز الإشعارات.");
+      alert("سمح iPhone بالإشعارات، لكن Firebase لم يُصدر رمز الجهاز. لم يكتمل التفعيل.");
       return false;
     }
 
-    startForegroundNotifications();
     await setDoc(doc(db, "profiles", currentUser.uid), {
       notificationToken: notificationToken,
       notificationsEnabled: true
     }, { merge: true });
 
-    alert("تم تفعيل الإشعارات بنجاح.");
+    startForegroundNotifications();
+    alert("تم تفعيل الإشعارات وتسجيل هذا الجهاز بنجاح.");
     return true;
   } catch (error) {
     console.error("Push notification error:", error);
-    alert("تعذر تفعيل الإشعارات: " + error.message);
+    const detail = error?.code ? error.code + " - " : "";
+    alert("تم منح إذن الإشعارات، لكن تعذر إكمال ربط Firebase: " + detail + (error?.message || "خطأ غير معروف"));
     return false;
   }
 }
-
 async function disablePushNotifications() {
   try {
     if (!currentUser) return false;
@@ -765,13 +772,13 @@ $("pushNotificationsBtn")?.addEventListener("click", async () => {
     alert("سجّل الدخول أولاً.");
     return;
   }
-
   const button = $("pushNotificationsBtn");
+  const wasEnabled = button.textContent.trim() === "إيقاف";
   button.disabled = true;
   try {
-    const snap = await getDoc(doc(db, "profiles", currentUser.uid));
-    const enabled = snap.exists() && snap.data().notificationsEnabled === true;
-    if (enabled) await disablePushNotifications();
+    // Do not await Firestore before requesting permission: iOS requires the
+    // permission prompt to be initiated directly by the user's tap.
+    if (wasEnabled) await disablePushNotifications();
     else await enablePushNotifications();
   } finally {
     button.disabled = false;
