@@ -646,7 +646,7 @@ function isGuestUser(){return !!(currentUser&&currentUser.isAnonymous);}
 function requireFullAccount(message="سجّل الدخول باستخدام Google أو Facebook لاستخدام هذه الميزة."){if(hasFullAccount())return true;const box=$("authMessage");if(box)box.textContent=message;showPage("loginPage");return false;}
 let categories = ["الكل"], categoryDocs = [];
 let posts = [], category = "الكل", lang = localStorage.getItem("og-lang") || "ar";
-// Fast startup cache: show the last successful feed immediately, then refresh from Firebase.
+// Cache category metadata for faster navigation; never render cached posts/images before Firebase confirms current data.
 const OG_CACHE_DB="online-games-fast-cache-v1";
 let ogCacheDbPromise=null,livePostsReceived=false,liveCategoriesReceived=false;
 function openOgCache(){
@@ -658,10 +658,9 @@ async function readOgCache(key){const dbx=await openOgCache();if(!dbx)return nul
 async function writeOgCache(key,value){const dbx=await openOgCache();if(!dbx)return;try{const tx=dbx.transaction("app","readwrite");tx.objectStore("app").put(value,key);}catch(e){console.warn("تعذر حفظ ذاكرة التشغيل السريع",e);}}
 function cachePostData(p){const created=p.createdAt?.toMillis?.()??(p.createdAt?.toDate?.()?.getTime?.()||0);const copy=(v)=>{if(v&&typeof v.toMillis==="function")return v.toMillis();if(v&&typeof v.toDate==="function")return v.toDate().getTime();if(Array.isArray(v))return v.map(copy);if(v&&typeof v==="object"){const o={};for(const [k,val] of Object.entries(v))o[k]=copy(val);return o;}return v;};const x=copy(p);if(created)x.date=new Date(created).toISOString();return x;}
 function hydrateCachedApp(){
- Promise.all([readOgCache("posts"),readOgCache("categories")]).then(([cachedPosts,cachedCats])=>{
-  if(!livePostsReceived&&Array.isArray(cachedPosts)&&cachedPosts.length){posts=cachedPosts.map(x=>({...x}));renderFeed();if($("categoryPage").classList.contains("active"))renderCategoryPage();}
+ readOgCache("categories").then(cachedCats=>{
   if(!liveCategoriesReceived&&Array.isArray(cachedCats)&&cachedCats.length){categoryDocs=cachedCats;categories=["الكل",...categoryDocs.map(x=>x.name).filter(Boolean)];renderGames();}
- }).catch(e=>console.warn("تعذر استعادة بيانات العرض المحفوظة",e));
+ }).catch(e=>console.warn("تعذر استعادة بيانات التصنيفات المحفوظة",e));
 }
 const requestPublishImages = Object.create(null);
 let chatMediaRecorder = null, chatAudioChunks = [], chatPendingAudio = "", chatRecordingStream = null, chatRecordingTimer = null, chatRecordingTicker = null, chatRecordingStartedAt = 0, chatDiscardRecording = false;
@@ -904,7 +903,7 @@ function postCard(p, categoryMode=false){
   </footer>
  </article>`;
 }
-function renderFeed(){const q=$("search").value.toLowerCase();const filtered=posts.filter(p=>(category==="الكل"||p.cat===category)&&(`${p.title} ${p.body} ${p.cat}`).toLowerCase().includes(q)).sort(sortPostsPinnedFirst);$("feed").innerHTML=filtered.length?filtered.map(p=>postCard(p)).join(""):`<div class="notice">${t("empty")}</div>`;observeVisiblePostExtras($("feed"));}
+function renderFeed(){const q=$("search").value.toLowerCase();const filtered=posts.filter(p=>(category==="الكل"||p.cat===category)&&(`${p.title} ${p.body} ${p.cat}`).toLowerCase().includes(q)).sort(sortPostsPinnedFirst);$("feed").innerHTML=filtered.length?filtered.map(p=>postCard(p)).join(""):(!livePostsReceived?'<div class="notice">جار تحميل المنشورات من الخادم...</div>':`<div class="notice">${t("empty")}</div>`);observeVisiblePostExtras($("feed"));}
 function renderCategoryPage(){renderSubcategoryBar();const title=category==="الكل"?(lang==="ar"?"كل الألعاب":"All games"):category;$("categoryHeading").textContent=title;$("categorySub").textContent=lang==="ar"?"أحدث منشورات هذا القسم":"Latest posts in this category";const q=$("search").value.toLowerCase();const list=posts.filter(p=>(category==="الكل"||p.cat===category)&&(activeSubcategory==="الكل"||p.subcat===activeSubcategory)&&(`${p.title} ${p.body} ${p.cat} ${p.subcat||""}`).toLowerCase().includes(q)).sort(sortPostsPinnedFirst);$("categoryFeed").innerHTML=list.length?list.map(p=>postCard(p,true)).join(""):`<div class="notice">${t("empty")}</div>`;observeVisiblePostExtras($("categoryFeed"));}
 const postExtrasCache=new Map(),ownerProfileCache=new Map(),ownerProfilePending=new Map(),requestOwnerCache=new Map();
 const POST_EXTRAS_TTL=20000,OWNER_PROFILE_TTL=10000;
