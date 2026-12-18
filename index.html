@@ -1345,7 +1345,8 @@ $("restrictionType").addEventListener("change",loadBans);
 $("openAdminComments").onclick=async()=>{showPage("adminCommentsPage");await loadAllCommentsAdmin();};$("openAdminBans").onclick=async()=>{showPage("adminBansPage");await loadBans();};$("commentsAdminBack").onclick=()=>showPage("admin");$("bansAdminBack").onclick=()=>showPage("admin");
 
 // User-submitted sale requests and admin-managed menu categories.
-let activeRequestCategory=null, selectedRequestImages=[];\nlet activeRequestChatId="";
+let activeRequestCategory=null, selectedRequestImages=[];
+let activeRequestChatId="";
 async function loadRequestCategories(){const box=$("requestMenuList");if(!box)return;box.innerHTML='<p class="muted">جارٍ تحميل القوائم...</p>';try{const snap=await getDocs(query(collection(db,"requestCategories"),orderBy("createdAt","asc")));const items=snap.docs.map(d=>({id:d.id,...d.data()}));box.innerHTML=items.length?items.map(x=>`<button type="button" class="request-menu-btn" data-request-category="${escapeHtml(x.id)}">${escapeHtml(x.name||"قائمة")}</button>`).join(""):'<p class="muted">لا توجد قوائم متاحة حاليًا.</p>';}catch(e){box.textContent="تعذر تحميل القوائم: "+e.message;}}
 async function renderRequestCategoriesAdmin(){if(!isAdmin)return;const box=$("requestCategoriesAdmin");try{const snap=await getDocs(query(collection(db,"requestCategories"),orderBy("createdAt","asc")));const orderedMessageDocs=snap.docs.slice().sort((a,b)=>(a.data().createdAt?.toMillis?.()||0)-(b.data().createdAt?.toMillis?.()||0));
   box.innerHTML=snap.empty?'<p class="muted">لم تتم إضافة قوائم بعد.</p>':snap.docs.map(d=>`<div class="settingrow"><strong>${escapeHtml(d.data().name||"")}</strong><button type="button" class="danger" data-delete-request-category="${d.id}">حذف</button></div>`).join("");}catch(e){box.textContent="تعذر تحميل القوائم: "+e.message;}}
