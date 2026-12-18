@@ -1396,7 +1396,7 @@ function renderMessages(box,snap){
     const side=own?'own':'other';
     let requestCard="";
     if(m.purchaseRequestId){const pd=m.purchaseRequestDetails||{},st=m.purchaseStatus||"قيد المراجعة";requestCard=`<div class="request-chat-card" dir="rtl"><h4>📋 طلب شراء</h4><p><strong>المنتج:</strong> ${escapeHtml(pd.postTitle||"طلب شراء")}</p>${pd.buyerGameId?`<p><strong>ID المشتري:</strong> <span dir="ltr">${escapeHtml(pd.buyerGameId)}</span></p>`:""}${pd.postId&&!String(pd.postId).startsWith("charge:")?`<p><button type="button" class="smallbtn" data-open-purchase-post="${escapeHtml(pd.postId)}">🔗 فتح المنشور المطلوب مباشرة</button></p>`:""}<p><strong>السعر:</strong> ${escapeHtml(money(pd.price||0))}</p><p><strong>طريقة الدفع:</strong> ${escapeHtml(pd.paymentMethod||"")}</p><p><strong>رقم التحويل:</strong> <span dir="ltr">${escapeHtml(pd.paymentNumber||"")}</span></p>${pd.chargeItemName?`<p><strong>العنصر:</strong> ${escapeHtml(pd.chargeItemName)}</p>`:""}${pd.chargeDescription?`<p><strong>التفاصيل:</strong> ${escapeHtml(pd.chargeDescription)}</p>`:""}${pd.chargeUsdPrice?`<p><strong>السعر بالدولار:</strong> $${Number(pd.chargeUsdPrice).toFixed(2)}</p>`:""}${pd.proof?`<img src="${escapeHtml(pd.proof)}" alt="إثبات التحويل" style="max-width:100%;max-height:240px;border-radius:10px">`:""}<p><strong>حالة الطلب:</strong> <b data-purchase-status-label="${escapeHtml(m.purchaseRequestId)}">${escapeHtml(st)}</b></p>${isAdmin&&st==="قيد المراجعة"?`<div class="request-chat-actions"><button type="button" class="primary" data-chat-purchase-status="تم بنجاح" data-purchase-request="${escapeHtml(m.purchaseRequestId)}">تمت بنجاح</button><button type="button" class="danger" data-chat-purchase-status="لم تتم" data-purchase-request="${escapeHtml(m.purchaseRequestId)}">لم تتم</button></div>`:""}</div>`;}
-    if(isAdmin&&m.requestId){
+    if(isAdmin&&m.requestId&&m.requestItemName&&m.requestCategory){
       const messageImgs=Array.isArray(m.requestImages)?m.requestImages:[];
       if(!Object.prototype.hasOwnProperty.call(requestPublishImages,m.requestId))requestPublishImages[m.requestId]=messageImgs.slice(0,4);
       const imgs=requestPublishImages[m.requestId]||[];
@@ -1947,7 +1947,7 @@ async function handleRequestOwnerLink(e){
   if(!snap.exists())throw new Error("بيانات صاحب الطلب غير موجودة");
   const requestData=snap.data(),uid=requestData.userId;
   if(!uid)throw new Error("تعذر تحديد صاحب الطلب");
-  await openAdminRequestOwnerChat(uid,requestId);
+  await openAdminRequestOwnerChat(uid);
  }catch(err){alert("تعذر فتح محادثة صاحب الطلب: "+err.message);}
  finally{b.disabled=false;}
 }
