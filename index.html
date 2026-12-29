@@ -372,7 +372,6 @@ onclick="document.querySelectorAll('.page').forEach(function(x){x.classList.remo
   <p class="login-brand-subtitle">عالمك للألعاب والعروض والمجتمع — سجّل دخولك وابدأ المغامرة</p>
   <div class="formgrid">
     <button class="primary" id="googleLogin" style="width:100%">🌐 المتابعة باستخدام Google</button>
-    <button class="primary" id="facebookLogin" style="width:100%;background:#1877f2">📘 المتابعة باستخدام Facebook</button>
     <button class="primary" id="guestLogin" style="width:100%;background:#46566d">👤 الدخول كزائر (Guest)</button>
   </div>
   <p class="muted" style="line-height:1.7;position:relative">الدخول كزائر ينشئ حسابًا مؤقتًا، ويمكنك ربطه لاحقًا بحساب دائم.</p>
@@ -530,7 +529,7 @@ onclick="document.querySelectorAll('.page').forEach(function(x){x.classList.remo
 <div id="requestImageEditorModal" class="lightbox" style="z-index:22000;display:none;flex-direction:column;gap:10px;padding:14px;background:#090909"><button type="button" id="requestImageEditorClose" class="lightbox-close">إغلاق</button><div style="display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;margin-top:35px"><label style="color:white">لون الرسم <input id="requestImageEditorColor" type="color" value="#ff3333"></label><label style="color:white">حجم القلم <input id="requestImageEditorSize" type="range" min="2" max="28" value="6"></label><button type="button" id="requestImageEditorUndo" class="smallbtn">تراجع</button><button type="button" id="requestImageEditorClear" class="smallbtn">مسح الرسم</button><button type="button" id="requestImageEditorSave" class="primary">حفظ الصورة</button></div><div style="width:100%;flex:1;min-height:0;display:flex;align-items:center;justify-content:center"><canvas id="requestImageEditorCanvas" style="max-width:100%;max-height:100%;touch-action:none;object-fit:contain;background:#222;border-radius:10px"></canvas></div><p style="color:#ddd;text-align:center;margin:0">ارسم أو لوّن فوق الصورة بإصبعك، ثم اضغط حفظ الصورة.</p></div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
-import { getAuth, GoogleAuthProvider, FacebookAuthProvider, signInWithPopup, signInAnonymously, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInAnonymously, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
 import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, getDocs, getDoc, getCountFromServer, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp, query, orderBy, runTransaction, where, limit, increment, deleteField } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 const VAPID_KEY = "BLjfM7ExBt2SDd1244uj9uEYArzYSDGC5zQ-1Y_PlCozUEUhOrRaDoHL_S1xXrgIwnHlffLXPF8AVunQpIOFIBw";
 const firebaseConfig = {
@@ -555,15 +554,13 @@ try {
   db = getFirestore(app);
 }
 const googleProvider = new GoogleAuthProvider();
-const facebookProvider = new FacebookAuthProvider();
-facebookProvider.addScope("email");
 const ADMIN_UID = "Dxqo0PZm9da2XZBsGavpn6k1Tf52";
 const ADMIN_UIDS = [ADMIN_UID, "FQU5gOPWOeXWPGFl05SXgxMZv0m2", "chygu4bZY4dUD1Y0cdttV0Bv2ek2", "mEMl5NFIpLVtCazyyNuhwQL9t6m2"];
 function isAdminUid(uid) { return ADMIN_UIDS.includes(uid); }
 let currentUser = null, isAdmin = false, authStateReady = false, firebaseListenersStarted = false;
-function hasFullAccount(){return !!(currentUser&&(isAdmin||(currentUser.providerData||[]).some(p=>p.providerId==="google.com"||p.providerId==="facebook.com")));}
+function hasFullAccount(){return !!(currentUser&&(isAdmin||(currentUser.providerData||[]).some(p=>p.providerId==="google.com")));}
 function isGuestUser(){return !!(currentUser&&currentUser.isAnonymous);}
-function requireFullAccount(message="سجّل الدخول باستخدام Google أو Facebook لاستخدام هذه الميزة."){if(hasFullAccount())return true;const box=$("authMessage");if(box)box.textContent=message;showPage("loginPage");return false;}
+function requireFullAccount(message="سجّل الدخول باستخدام Google لاستخدام هذه الميزة."){if(hasFullAccount())return true;const box=$("authMessage");if(box)box.textContent=message;showPage("loginPage");return false;}
 let categories = ["الكل"], categoryDocs = [];
 let posts = [], category = "الكل", lang = localStorage.getItem("og-lang") || "ar";
 // Cache category metadata for faster navigation; never render cached posts/images before Firebase confirms current data.
@@ -577,10 +574,28 @@ function openOgCache(){
 async function readOgCache(key){const dbx=await openOgCache();if(!dbx)return null;return new Promise(resolve=>{try{const tx=dbx.transaction("app","readonly"),req=tx.objectStore("app").get(key);req.onsuccess=()=>resolve(req.result??null);req.onerror=()=>resolve(null);}catch(_){resolve(null);}});}
 async function writeOgCache(key,value){const dbx=await openOgCache();if(!dbx)return;try{const tx=dbx.transaction("app","readwrite");tx.objectStore("app").put(value,key);}catch(e){console.warn("تعذر حفظ ذاكرة التشغيل السريع",e);}}
 function cachePostData(p){const created=p.createdAt?.toMillis?.()??(p.createdAt?.toDate?.()?.getTime?.()||0);const copy=(v)=>{if(v&&typeof v.toMillis==="function")return v.toMillis();if(v&&typeof v.toDate==="function")return v.toDate().getTime();if(Array.isArray(v))return v.map(copy);if(v&&typeof v==="object"){const o={};for(const [k,val] of Object.entries(v))o[k]=copy(val);return o;}return v;};const x=copy(p);if(created)x.date=new Date(created).toISOString();return x;}
-function hydrateCachedApp(){
- readOgCache("categories").then(cachedCats=>{
-  if(!liveCategoriesReceived&&Array.isArray(cachedCats)&&cachedCats.length){categoryDocs=cachedCats;categories=["الكل",...categoryDocs.map(x=>x.name).filter(Boolean)];renderGames();}
- }).catch(e=>console.warn("تعذر استعادة بيانات التصنيفات المحفوظة",e));
+async function hydrateCachedApp(){
+ // اعرض آخر نسخة محفوظة من المنشورات فورًا بدل انتظار اتصال Firebase.
+ // عند وصول النسخة الحية من Firebase سيتم استبدالها تلقائيًا وتحديث الذاكرة.
+ try{
+  const [cachedPosts,cachedCats]=await Promise.all([
+   readOgCache("posts"),
+   readOgCache("categories")
+  ]);
+  if(!livePostsReceived&&Array.isArray(cachedPosts)){
+   posts=cachedPosts.filter(p=>p&&p.title&&(p.body||p.sold));
+   renderFeed();
+   if($("categoryPage").classList.contains("active"))renderCategoryPage();
+   refreshPostExtras().catch(e=>console.warn("تحديث بيانات المنشورات المحفوظة:",e));
+  }
+  if(!liveCategoriesReceived&&Array.isArray(cachedCats)&&cachedCats.length){
+   categoryDocs=cachedCats;
+   categories=["الكل",...categoryDocs.map(x=>x.name).filter(Boolean)];
+   renderGames();
+  }
+ }catch(e){
+  console.warn("تعذر استعادة البيانات المحفوظة للتشغيل السريع",e);
+ }
 }
 const requestPublishImages = Object.create(null);
 let chatMediaRecorder = null, chatAudioChunks = [], chatPendingAudio = "", chatRecordingStream = null, chatRecordingTimer = null, chatRecordingTicker = null, chatRecordingStartedAt = 0, chatDiscardRecording = false;
@@ -818,7 +833,7 @@ $("settingsLogout").hidden=!currentUser;
  }
 }
 function showAuthNeeded(){
- if(!hasFullAccount())return requireFullAccount("أنت تتصفح كزائر. سجّل الدخول باستخدام Facebook أو Google أولاً لتتمكن من الإعجاب والتعليق وإنشاء ملفك الشخصي.");
+ if(!hasFullAccount())return requireFullAccount("أنت تتصفح كزائر. سجّل الدخول باستخدام Google أولاً لتتمكن من الإعجاب والتعليق وإنشاء ملفك الشخصي.");
  if(!profileReady){alert("أكمل ملفك الشخصي أولاً قبل الإعجاب أو التعليق.");loadMyProfile().then(()=>showPage("profilePage"));return false;}
  return true;
 }
@@ -1327,7 +1342,7 @@ function fillVipPricingAdminForm(){if(!isAdmin)return;for(const id of ["standard
 async function loadVipPricing(){if(vipPricingLoaded)return;if(vipPricingLoadPromise)return vipPricingLoadPromise;vipPricingLoadPromise=(async()=>{try{const snap=await getDoc(doc(db,"appSettings","vipPricing"));if(snap.exists()){const data=snap.data();for(const id of ["standard","plus"]){for(const months of [1,3,12]){const value=Number(data.basePrices?.[id]?.[months]);if(Number.isFinite(value)&&value>=0)VIP_BASE_PRICES[id][months]=value;}const discount=Number(data.discounts?.[id]);if(Number.isFinite(discount))VIP_DISCOUNTS[id]=Math.min(100,Math.max(0,discount));}}vipPricingLoaded=true;renderVipPriceButtons();fillVipPricingAdminForm();}catch(e){console.warn("تعذر تحميل أسعار VIP من Firestore",e);}finally{vipPricingLoadPromise=null;}})();return vipPricingLoadPromise;}
 function hasVipPlus(){return !!(currentUser&&vipIsActive(userProfile)&&userProfile?.vipPackage==="plus"&&userProfile?.vipPublishEnabled===true);}
 async function openMemberPublish(){
-  if(!requireFullAccount("لازم تسجل الدخول بحساب Google أو Facebook أولاً."))return;
+  if(!requireFullAccount("لازم تسجل الدخول بحساب Google أولاً."))return;
   try{
     const fresh=await getDoc(doc(db,"profiles",currentUser.uid));
     if(fresh.exists())userProfile={...userProfile,...fresh.data()};
@@ -1356,7 +1371,7 @@ function updateMemberPostTax(){
 let memberPublishStep=0;function setMemberPublishStep(step){memberPublishStep=Math.max(0,Math.min(3,step));document.querySelectorAll("[data-member-publish-step]").forEach(el=>el.hidden=Number(el.dataset.memberPublishStep)!==memberPublishStep);const count=$("memberPublishStepCount");if(count)count.textContent=(memberPublishStep+1)+" / 4";document.querySelectorAll("#memberPublishProgress i").forEach((el,i)=>{el.classList.toggle("active",i===memberPublishStep);el.classList.toggle("done",i<memberPublishStep);});const msg=$("memberPublishMessage");if(msg)msg.textContent="";window.scrollTo({top:0,behavior:"smooth"});}function validateMemberPublishStep(){const msg=$("memberPublishMessage");if(memberPublishStep===0){const title=$("memberPostTitle").value.trim(),cat=$("memberPostCategory").value,body=$("memberPostBody").value.trim();if(!title){msg.textContent="اكتب عنوان المنشور.";$("memberPostTitle").focus();return false;}if(!cat){msg.textContent="اختر القسم.";$("memberPostCategory").focus();return false;}if(!body){msg.textContent="اكتب المواصفات والتفاصيل.";$("memberPostBody").focus();return false;}}if(memberPublishStep===1){const files=Array.from($("memberPostImages").files||[]);if(files.length>4||files.some(f=>!f.type.startsWith("image/"))){msg.textContent="يمكن إضافة 4 صور فقط، ويجب أن تكون صورًا.";return false;}}if(memberPublishStep===2){const raw=$("memberPostPrice").value.trim();if(raw!==""&&(!Number.isFinite(Number(raw))||Number(raw)<0)){msg.textContent="اكتب سعرًا صحيحًا.";$("memberPostPrice").focus();return false;}}return true;}document.querySelectorAll("[data-member-publish-next]").forEach(b=>b.addEventListener("click",()=>{if(validateMemberPublishStep())setMemberPublishStep(memberPublishStep+1);}));$("memberPublishBack").onclick=()=>{if(memberPublishStep>0)setMemberPublishStep(memberPublishStep-1);else showPage("home");};$("memberPostImages").addEventListener("change",()=>{const files=Array.from($("memberPostImages").files||[]);$("memberPostImageCount").textContent=files.length?files.length+" صور محددة":"لم يتم اختيار صور بعد";});
 async function publishMemberPost(){
   if(memberPublishStep!==3){setMemberPublishStep(3);return;}
-  if(!requireFullAccount("سجّل الدخول بحساب Google أو Facebook أولاً."))return;
+  if(!requireFullAccount("سجّل الدخول بحساب Google أولاً."))return;
   if(!hasVipPlus()){alert("النشر متاح لمشتركي VIP Plus الفعّالين فقط.");return;}try{const restriction=await getDoc(doc(db,"postBans",currentUser.uid));if(restriction.exists()&&(restriction.data().permanent||(restriction.data().until?.toDate&&restriction.data().until.toDate()>new Date()))){alert("حسابك مقيّد من النشر حاليًا.");return;}}catch(e){console.warn("تعذر التحقق من تقييد النشر",e);}
   const title=$("memberPostTitle").value.trim(),body=$("memberPostBody").value.trim(),cat=$("memberPostCategory").value,subcat=$("memberPostSubcategory").value||"",priceRaw=$("memberPostPrice").value.trim(),contactRaw=$("memberPostContactPhone").value.trim().replace(/[^0-9]/g,""),contactCountry=$("memberPostContactCountry").value,contactDigits=String(contactCountry||"")+contactRaw,currencyCode=$("memberPostCurrency").value||"EGP",currencyInfo=MEMBER_POST_CURRENCIES[currencyCode]||MEMBER_POST_CURRENCIES.EGP,files=Array.from($("memberPostImages").files||[]);
   const msg=$("memberPublishMessage"),button=$("memberPublishBtn");
@@ -1673,7 +1688,6 @@ async function openAdminPostContact(e){const b=e.target.closest("[data-admin-pos
 
 async function runSocialLogin(provider,label){const msg=$("authMessage");msg.textContent="جارٍ تسجيل الدخول...";try{await signInWithPopup(auth,provider);msg.textContent="تم تسجيل الدخول بنجاح.";showPage("home");}catch(e){console.error(label+" login error",e);msg.textContent="تعذر تسجيل الدخول بواسطة "+label+": "+(e.code||e.message)+". تأكد من تفعيل الخدمة في Firebase.";}}
 $("googleLogin").onclick=()=>runSocialLogin(googleProvider,"Google");
-$("facebookLogin").onclick=()=>runSocialLogin(facebookProvider,"Facebook");
 $("guestLogin").onclick=async()=>{const msg=$("authMessage");msg.textContent="جارٍ إنشاء حساب زائر...";try{await signInAnonymously(auth);msg.textContent="تم الدخول كزائر بنجاح.";showPage("home");}catch(e){console.error("Guest login error",e);msg.textContent="تعذر الدخول كزائر: "+(e.code||e.message)+". تأكد من تفعيل Anonymous في Firebase Authentication.";}};
 $("loginBtn").onclick=async()=>{const email=$("adminEmail").value.trim(),password=$("adminPassword").value;if(!email||!password){alert("اكتب البريد الإلكتروني وكلمة المرور");return;}try{const result=await signInWithEmailAndPassword(auth,email,password);if(!isAdminUid(result.user.uid)){await signOut(auth);alert("هذا الحساب ليس حساب المدير.");return;}showPage("admin");showAdminTools();}catch(e){alert("تعذر دخول المدير: "+e.message);}};
 $("accountBtn").onclick=()=>showPage("loginPage");
